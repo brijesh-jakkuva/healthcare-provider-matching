@@ -21,6 +21,9 @@ from analytics import (
     condition_service_crosstab,
     insurance_coverage_stats,
     summary_kpis,
+    bottleneck_analysis,
+    cost_impact_analysis,
+    utilization_analysis,
 )
 
 # ── Page config ───────────────────────────────────────────────────────────
@@ -35,7 +38,13 @@ st.markdown("""
 <style>
     .main-header { font-size: 2.5rem; color: #2E86AB; text-align: center; margin-bottom: 0.5rem; }
     .sub-header { font-size: 1.1rem; color: #666; text-align: center; margin-bottom: 1.5rem; }
-    .metric-card { background: #f8f9fa; padding: 1rem; border-radius: 0.5rem; border-left: 4px solid #2E86AB; }
+    .kpi-card { background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%); padding: 1.2rem; border-radius: 0.75rem; border-left: 5px solid #2E86AB; box-shadow: 0 2px 4px rgba(0,0,0,0.08); margin-bottom: 0.5rem; }
+    .kpi-label { font-size: 0.8rem; color: #666; text-transform: uppercase; letter-spacing: 0.5px; }
+    .kpi-value { font-size: 1.8rem; font-weight: 700; color: #2E86AB; }
+    .kpi-sub { font-size: 0.75rem; color: #888; }
+    .insight-box { background: #fff3cd; border-left: 4px solid #ffc107; padding: 0.8rem 1rem; border-radius: 0.4rem; margin: 0.5rem 0; font-size: 0.9rem; }
+    .warning-box { background: #f8d7da; border-left: 4px solid #dc3545; padding: 0.8rem 1rem; border-radius: 0.4rem; margin: 0.5rem 0; font-size: 0.9rem; }
+    .success-box { background: #d1e7dd; border-left: 4px solid #198754; padding: 0.8rem 1rem; border-radius: 0.4rem; margin: 0.5rem 0; font-size: 0.9rem; }
     .stButton > button { width: 100%; background: #2E86AB; color: white; border: none; padding: 0.5rem 1rem; border-radius: 0.25rem; }
     .stButton > button:hover { background: #1e5f7a; }
 </style>
@@ -75,19 +84,70 @@ tab1, tab2, tab3, tab4, tab5 = st.tabs(["📊 Dashboard", "👥 Matches", "➕ A
 
 # ── Tab 1: Dashboard ──────────────────────────────────────────────────────
 with tab1:
-    st.header("System Overview")
+    st.header("Executive Dashboard")
     kpis = summary_kpis(filtered)
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Patients", kpis["total_patients"], f"{len(filtered) - len(df)} vs total")
-    c2.metric("Avg Match Score", f"{kpis['avg_match_score']:.2f}")
-    c3.metric("Avg Provider Rating", f"{kpis['avg_rating']:.2f}/5")
-    c4.metric("High Priority", f"{kpis['high_priority_count']} ({kpis['high_priority_pct']}%)")
 
+    # KPI cards row 1
+    c1, c2, c3, c4 = st.columns(4)
+    with c1:
+        delta = len(filtered) - len(df)
+        st.markdown(f'<div class="kpi-card"><div class="kpi-label">Total Patients</div><div class="kpi-value">{kpis["total_patients"]}</div><div class="kpi-sub">{"+" if delta >= 0 else ""}{delta} vs unfiltered ({len(df)})</div></div>', unsafe_allow_html=True)
+    with c2:
+        score_color = "#198754" if kpis["avg_match_score"] >= 0.8 else "#ffc107" if kpis["avg_match_score"] >= 0.7 else "#dc3545"
+        st.markdown(f'<div class="kpi-card" style="border-left-color:{score_color}"><div class="kpi-label">Avg Match Score</div><div class="kpi-value" style="color:{score_color}">{kpis["avg_match_score"]:.2f}</div><div class="kpi-sub">Target: ≥0.80</div></div>', unsafe_allow_html=True)
+    with c3:
+        st.markdown(f'<div class="kpi-card"><div class="kpi-label">Avg Provider Rating</div><div class="kpi-value">{kpis["avg_rating"]:.1f}⭐</div><div class="kpi-sub">out of 5.0</div></div>', unsafe_allow_html=True)
+    with c4:
+        pct = kpis["high_priority_pct"]
+        hp_color = "#dc3545" if pct > 40 else "#ffc107" if pct > 25 else "#198754"
+        st.markdown(f'<div class="kpi-card" style="border-left-color:{hp_color}"><div class="kpi-label">High Priority</div><div class="kpi-value" style="color:{hp_color}">{kpis["high_priority_count"]}</div><div class="kpi-sub">{pct}% of patients</div></div>', unsafe_allow_html=True)
+
+    # KPI cards row 2
     c5, c6, c7, c8 = st.columns(4)
-    c5.metric("Avg Wait (days)", f"{kpis['avg_wait_days']}")
-    c6.metric("Excellent Matches (≥0.9)", kpis["excellent_matches"])
-    c7.metric("Providers", kpis["total_providers"])
-    c8.metric("Conditions / Services", f"{kpis['conditions_count']} / {kpis['services_count']}")
+    with c5:
+        wait_color = "#dc3545" if kpis["avg_wait_days"] > 7 else "#ffc107" if kpis["avg_wait_days"] > 4 else "#198754"
+        st.markdown(f'<div class="kpi-card" style="border-left-color:{wait_color}"><div class="kpi-label">Avg Wait Time</div><div class="kpi-value" style="color:{wait_color}">{kpis["avg_wait_days"]}d</div><div class="kpi-sub">Target: ≤5 days</div></div>', unsafe_allow_html=True)
+    with c6:
+        st.markdown(f'<div class="kpi-card"><div class="kpi-label">Excellent Matches</div><div class="kpi-value">{kpis["excellent_matches"]}</div><div class="kpi-sub">score ≥0.90</div></div>', unsafe_allow_html=True)
+    with c7:
+        st.markdown(f'<div class="kpi-card"><div class="kpi-label">Active Providers</div><div class="kpi-value">{kpis["total_providers"]}</div><div class="kpi-sub">across {filtered["specialty"].nunique()} specialties</div></div>', unsafe_allow_html=True)
+    with c8:
+        st.markdown(f'<div class="kpi-card"><div class="kpi-label">Coverage</div><div class="kpi-value">{kpis["conditions_count"]}/{kpis["services_count"]}</div><div class="kpi-sub">conditions / services</div></div>', unsafe_allow_html=True)
+
+    # Auto-generated insights
+    st.divider()
+    st.subheader("📋 Key Insights")
+    if len(filtered):
+        insights = []
+        # Wait time insight
+        high_wait = filtered[filtered["days_waiting"] > 7]
+        if len(high_wait):
+            insights.append(f"⚠️ <b>{len(high_wait)} patients</b> waiting >7 days — {high_wait['condition'].value_counts().index[0]} is the most affected condition.")
+        # Priority insight
+        if kpis["high_priority_pct"] > 35:
+            insights.append(f"🔴 High-priority cases at <b>{kpis["high_priority_pct"]}%</b> — above 35% threshold. Consider adding provider capacity.")
+        # Match quality insight
+        low_match = len(filtered[filtered["match_score"] < 0.7])
+        if low_match:
+            insights.append(f"⚠️ <b>{low_match} matches</b> below 0.70 score — specialty coverage gap likely.")
+        # Insurance insight
+        uninsured_pct = (filtered["insurance_type"] == "Self-Pay").mean() * 100
+        if uninsured_pct > 15:
+            insights.append(f"💰 <b>{uninsured_pct:.0f}% self-pay</b> — higher financial risk exposure.")
+        # Provider workload insight
+        workload = filtered.groupby("provider_id").size()
+        overloaded = (workload > 6).sum()
+        if overloaded:
+            insights.append(f"👨‍⚕️ <b>{overloaded} providers</b> handling >6 patients each — risk of burnout/turnover.")
+        # Best performing
+        top_provider = filtered.groupby("provider_name")["match_score"].mean().idxmax()
+        top_score = filtered.groupby("provider_name")["match_score"].mean().max()
+        insights.append(f"✅ Top match quality: <b>{top_provider}</b> (avg score {top_score:.2f})")
+
+        for insight in insights:
+            st.markdown(f'<div class="insight-box">{insight}</div>', unsafe_allow_html=True)
+    else:
+        st.info("No data for current filters.")
 
     st.divider()
     chart1, chart2 = st.columns(2)
@@ -95,7 +155,7 @@ with tab1:
         if len(filtered):
             cc = filtered["condition"].value_counts().reset_index()
             cc.columns = ["condition", "count"]
-            fig = px.bar(cc, x="condition", y="count", title="Conditions Distribution", color="count", color_continuous_scale="blues", text="count")
+            fig = px.bar(cc, x="condition", y="count", title="Patient Volume by Condition", color="count", color_continuous_scale="blues", text="count")
             fig.update_traces(textposition="outside")
             fig.update_layout(showlegend=False, xaxis_tickangle=-45, height=400)
             st.plotly_chart(fig, use_container_width=True)
@@ -105,20 +165,56 @@ with tab1:
         if len(filtered):
             sc = filtered["service_needed"].value_counts().reset_index()
             sc.columns = ["service", "count"]
-            fig = px.pie(sc, values="count", names="service", title="Services Distribution", hole=0.4)
+            fig = px.pie(sc, values="count", names="service", title="Service Demand Distribution", hole=0.4)
             fig.update_layout(height=400)
             st.plotly_chart(fig, use_container_width=True)
         else:
             st.info("No data for current filters.")
 
+    # Age distribution
+    st.divider()
+    st.subheader("Demographics")
+    d1, d2 = st.columns(2)
+    with d1:
+        fig = px.histogram(filtered, x="age", nbins=20, title="Patient Age Distribution", color_discrete_sequence=["#2E86AB"])
+        fig.update_layout(bargap=0.05, height=350, xaxis_title="Age", yaxis_title="Count")
+        st.plotly_chart(fig, use_container_width=True)
+    with d2:
+        gender_age = filtered.groupby(["gender", pd.cut(filtered["age"], bins=[40,55,65,75,85,100], labels=["40-55","55-65","65-75","75-85","85+"])]).size().reset_index(name="count")
+        fig = px.bar(gender_age, x="age", y="count", color="gender", title="Age Group by Gender", barmode="stack", color_discrete_map={"Male":"#2E86AB","Female":"#ff6b6b","Other":"#ffc107"})
+        fig.update_layout(height=350, xaxis_title="Age Group", yaxis_title="Count")
+        st.plotly_chart(fig, use_container_width=True)
+
 # ── Tab 2: Patient Matches ────────────────────────────────────────────────
 with tab2:
     st.header("Patient-Provider Matches")
     if len(filtered):
-        dc1, dc2 = st.columns([3, 1])
-        dc1.subheader(f"Showing {len(filtered)} matches")
-        csv_data = filtered.to_csv(index=False)
-        dc2.download_button("📥 Export CSV", csv_data, f"matches_{datetime.now():%Y%m%d_%H%M%S}.csv", "text/csv")
+        # Search and sort controls
+        sc1, sc2, sc3, sc4 = st.columns([2, 1, 1, 1])
+        with sc1:
+            search = st.text_input("🔍 Search patient or provider", placeholder="Type name...")
+        with sc2:
+            sort_by = st.selectbox("Sort by", ["match_score", "days_waiting", "age", "rating"], index=0)
+        with sc3:
+            sort_order = st.selectbox("Order", ["Descending", "Ascending"], index=0)
+        with sc4:
+            csv_data = filtered.to_csv(index=False)
+            st.download_button("📥 Export CSV", csv_data, f"matches_{datetime.now():%Y%m%d_%H%M%S}.csv", "text/csv")
+
+        # Apply search
+        display_df = filtered.copy()
+        if search:
+            mask = (
+                display_df["patient_name"].str.contains(search, case=False, na=False)
+                | display_df["provider_name"].str.contains(search, case=False, na=False)
+            )
+            display_df = display_df[mask]
+
+        # Apply sort
+        ascending = sort_order == "Ascending"
+        display_df = display_df.sort_values(sort_by, ascending=ascending)
+
+        st.subheader(f"Showing {len(display_df)} of {len(filtered)} matches")
 
         display_cols = [
             "patient_name", "age", "gender", "condition", "service_needed",
@@ -126,8 +222,8 @@ with tab2:
             "days_waiting", "zip_code", "insurance_type", "priority_level",
         ]
         st.dataframe(
-            filtered[display_cols],
-            use_container_width=True, height=450,
+            display_df[display_cols],
+            use_container_width=True, height=400,
             column_config={
                 "match_score": st.column_config.ProgressColumn("Match Score", min_value=0, max_value=1, format="%.2f"),
                 "rating": st.column_config.NumberColumn("Rating", min_value=0, max_value=5, format="%.1f ⭐"),
@@ -135,21 +231,51 @@ with tab2:
             },
         )
 
-        st.subheader("Match Quality")
+        # Match quality summary
+        st.subheader("Match Quality Summary")
         i1, i2 = st.columns(2)
         with i1:
             exc = len(filtered[filtered["match_score"] >= 0.9])
             good = len(filtered[(filtered["match_score"] >= 0.8) & (filtered["match_score"] < 0.9)])
             fair = len(filtered[(filtered["match_score"] >= 0.7) & (filtered["match_score"] < 0.8)])
             poor = len(filtered[filtered["match_score"] < 0.7])
-            st.metric("Excellent (≥0.9)", exc)
-            st.metric("Good (0.8-0.89)", good)
-            st.metric("Fair (0.7-0.79)", fair)
-            st.metric("Below 0.7", poor)
+            mc1, mc2, mc3, mc4 = st.columns(4)
+            mc1.metric("Excellent (≥0.9)", exc, f"{exc/len(filtered)*100:.0f}%")
+            mc2.metric("Good (0.8-0.89)", good, f"{good/len(filtered)*100:.0f}%")
+            mc3.metric("Fair (0.7-0.79)", fair, f"{fair/len(filtered)*100:.0f}%")
+            mc4.metric("Below 0.7", poor, f"{poor/len(filtered)*100:.0f}%")
         with i2:
-            fig = px.histogram(filtered, x="match_score", nbins=15, title="Score Distribution", color_discrete_sequence=["#2E86AB"])
+            fig = px.histogram(filtered, x="match_score", nbins=15, title="Match Score Distribution", color_discrete_sequence=["#2E86AB"])
             fig.update_layout(bargap=0.05, height=250)
             st.plotly_chart(fig, use_container_width=True)
+
+        # Match explanation for top matches
+        st.divider()
+        st.subheader("🔍 Match Explanation — Top 5")
+        top5 = display_df.head(5)
+        for idx, (_, row) in enumerate(top5.iterrows(), 1):
+            with st.expander(f"#{idx} {row['patient_name']} → {row['provider_name']} (score: {row['match_score']:.2f})"):
+                e1, e2, e3 = st.columns(3)
+                with e1:
+                    st.markdown(f"**Patient:** {row['patient_name']}, {row['age']}y, {row['gender']}")
+                    st.markdown(f"**Condition:** {row['condition']}")
+                    st.markdown(f"**Service Needed:** {row['service_needed']}")
+                with e2:
+                    st.markdown(f"**Provider:** {row['provider_name']}")
+                    st.markdown(f"**Specialty:** {row['specialty']}")
+                    st.markdown(f"**Rating:** {row['rating']}/5 ⭐")
+                with e3:
+                    st.markdown(f"**Match Score:** {row['match_score']:.2f}")
+                    st.markdown(f"**Wait Time:** {row['days_waiting']} days")
+                    st.markdown(f"**Insurance:** {row['insurance_type']}")
+                # Score breakdown
+                from matching import compute_match_score
+                score = compute_match_score(
+                    row["condition"], row["service_needed"], row["specialty"],
+                    row["rating"], row["days_waiting"], row["insurance_type"],
+                    CONDITION_SERVICE_MAP, SPECIALTY_SERVICE_MAP,
+                )
+                st.progress(min(score, 1.0), text=f"Computed score: {score:.3f}")
     else:
         st.warning("No matches. Adjust filters.")
         st.info(f"Total in database: {len(df)}")
@@ -202,6 +328,7 @@ with tab4:
             "Geographic Distribution",
             "Condition-Service Matrix",
             "Provider Performance",
+            "Business Impact",
         ])
 
         if analysis == "Wait Time Analysis":
@@ -287,6 +414,63 @@ with tab4:
                 fig = px.bar(sc, x="specialty", y="count", title="Specialty Distribution", color="count", color_continuous_scale="purples", text="count")
                 fig.update_traces(textposition="outside")
                 fig.update_layout(xaxis_tickangle=-45, height=350)
+                st.plotly_chart(fig, use_container_width=True)
+
+        elif analysis == "Business Impact":
+            st.subheader("💰 Cost Impact & Operational Efficiency")
+
+            # Cost impact
+            cost = cost_impact_analysis(filtered)
+            st.markdown("**Estimated Financial Impact of Current Operations**")
+            ci1, ci2, ci3, ci4 = st.columns(4)
+            ci1.metric("Delay Cost", f"${cost['total_delay_cost']:,}", f"{cost['total_wait_days'] if 'total_wait_days' in cost else '—'} wait-days × ${cost['daily_delay_cost']}/day")
+            ci2.metric("Rework Cost", f"${cost['rework_cost']:,}", f"{cost['poor_match_count']} poor matches")
+            ci3.metric("Revenue at Risk", f"${cost['revenue_at_risk']:,}", f"{cost['self_pay_count']} self-pay patients")
+            ci4.metric("Total Impact", f"${cost['total_impact']:,}", f"${cost['cost_per_patient']}/patient")
+
+            # Bottleneck analysis
+            st.divider()
+            st.markdown("**🔍 Service Bottleneck Analysis**")
+            bn = bottleneck_analysis(filtered)
+            gap = bn["service_gaps"]
+            st.dataframe(
+                gap[["service_needed", "patients", "providers_available", "patients_per_provider", "avg_wait", "high_priority", "bottleneck_risk"]].rename(columns={
+                    "service_needed": "Service", "patients": "Patients", "providers_available": "Providers",
+                    "patients_per_provider": "Patients/Provider", "avg_wait": "Avg Wait (d)",
+                    "high_priority": "High Priority", "bottleneck_risk": "Risk Level",
+                }),
+                use_container_width=True, height=350,
+            )
+            if bn["worst_wait"] is not None:
+                st.markdown(f'<div class="warning-box">⏱️ Longest wait: <b>{bn["worst_wait"]["service_needed"]}</b> — {bn["worst_wait"]["avg_wait"]:.1f} days avg, {int(bn["worst_wait"]["high_priority"])} high-priority patients</div>', unsafe_allow_html=True)
+
+            # Utilization
+            st.divider()
+            st.markdown("**👨‍⚕️ Provider Utilization & Capacity**")
+            util = utilization_analysis(filtered)
+            st.dataframe(
+                util[["provider_name", "specialty", "total_patients", "utilization_rate", "capacity_status", "recommended_action"]].rename(columns={
+                    "provider_name": "Provider", "specialty": "Specialty", "total_patients": "Patients",
+                    "utilization_rate": "Utilization %", "capacity_status": "Status", "recommended_action": "Recommendation",
+                }),
+                use_container_width=True, height=350,
+            )
+            # Utilization chart
+            u1, u2 = st.columns(2)
+            with u1:
+                fig = px.bar(util, x="provider_name", y="utilization_rate", title="Provider Utilization Rate (%)", color="capacity_status",
+                             color_discrete_map={"Overloaded":"#dc3545","Near Capacity":"#ffc107","Optimal":"#198754","Underutilized":"#6c757d"},
+                             text="utilization_rate")
+                fig.update_traces(texttemplate="%{text:.0f}%", textposition="outside")
+                fig.update_layout(xaxis_tickangle=-45, height=350, xaxis_title="", yaxis_title="Utilization %")
+                fig.add_hline(y=100, line_dash="dash", line_color="red", annotation_text="100% capacity")
+                st.plotly_chart(fig, use_container_width=True)
+            with u2:
+                status_counts = util["capacity_status"].value_counts().reset_index()
+                status_counts.columns = ["status", "count"]
+                fig = px.pie(status_counts, values="count", names="status", title="Capacity Status Distribution",
+                             color="status", color_discrete_map={"Overloaded":"#dc3545","Near Capacity":"#ffc107","Optimal":"#198754","Underutilized":"#6c757d"})
+                fig.update_layout(height=350)
                 st.plotly_chart(fig, use_container_width=True)
 
         # Export section — fixed: no nested buttons

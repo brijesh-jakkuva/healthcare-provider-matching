@@ -105,6 +105,83 @@ def insurance_coverage_stats(df: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFra
     return dist, priority_cross
 
 
+def bottleneck_analysis(df: pd.DataFrame) -> dict:
+    """Identify system bottlenecks — where demand exceeds supply."""
+    # Service demand vs provider supply
+    service_demand = df.groupby("service_needed").agg(
+        patients=("patient_id", "count"),
+        avg_wait=("days_waiting", "mean"),
+        high_priority=("priority_level", lambda x: (x == "High").sum()),
+    ).reset_index()
+
+    # Count providers capable of each service
+    from data import SPECIALTY_SERVICE_MAP
+    provider_counts = {}
+    for _, row in df[["provider_id", "specialty"]].drop_duplicates().iterrows():
+        for svc in SPECIALTY_SERVICE_MAP.get(row["specialty"], []):
+            provider_counts[svc] = provider_counts.get(svc, 0) + 1
+
+    service_demand["providers_available"] = service_demand["service_needed"].map(lambda x: provider_counts.get(x, 0))
+    service_demand["patients_per_provider"] = service_demand.apply(
+        lambda r: round(r["patients"] / max(r["providers_available"], 1), 1), axis=1
+    )
+    service_demand["bottleneck_risk"] = service_demand.apply(
+        lambda r: "🔴 High" if r["patients_per_provider"] > 5 else "🟡 Medium" if r["patients_per_provider"] > 3 else "🟢 Low",
+        axis=1,
+    )
+    return {
+        "service_gaps": service_demand.sort_values("patients_per_provider", ascending=False),
+        "worst_wait": service_demand.loc[service_demand["avg_wait"].idxmax()] if len(service_demand) > 0 else None,
+    }
+
+
+def cost_impact_analysis(df: pd.DataFrame) -> dict:
+    """Estimate cost impact of wait times and matching inefficiencies."""
+    # Assumed daily cost of delayed care per patient
+    DAILY_DELAY_COST = 150  # $/day — hospital readmission, deterioration, etc.
+    AVG_COST_PER_VISIT = 85  # $/visit — provider cost
+
+    total_wait_days = int(df["days_waiting"].sum())
+    delay_cost = total_wait_days * DAILY_DELAY_COST
+
+    # Cost of poor matches (below 0.7 — likely rework/reassignment)
+    poor_matches = df[df["match_score"] < 0.7]
+    rework_cost = len(poor_matches) * AVG_COST_PER_VISIT * 0.3  # 30% rework overhead
+
+    # Self-pay revenue risk
+    self_pay = df[df["insurance_type"] == "Self-Pay"]
+    revenue_at_risk = len(self_pay) * AVG_COST_PER_VISIT
+
+    return {
+        "total_delay_cost": delay_cost,
+        "rework_cost": round(rework_cost),
+        "revenue_at_risk": revenue_at_risk,
+        "total_impact": delay_cost + round(rework_cost) + revenue_at_risk,
+        "cost_per_patient": round((delay_cost + rework_cost) / max(len(df), 1)),
+        "poor_match_count": len(poor_matches),
+        "self_pay_count": len(self_pay),
+        "daily_delay_cost": DAILY_DELAY_COST,
+    }
+
+
+def utilization_analysis(df: pd.DataFrame) -> pd.DataFrame:
+    """Provider utilization rates and capacity recommendations."""
+    workload = provider_workload_stats(df)
+    # Assume ideal capacity is 5 patients per provider
+    IDEAL_CAPACITY = 5
+    workload["utilization_rate"] = (workload["total_patients"] / IDEAL_CAPACITY * 100).round(0)
+    workload["capacity_status"] = workload["utilization_rate"].apply(
+        lambda x: "Overloaded" if x > 120 else "Near Capacity" if x > 90 else "Optimal" if x > 50 else "Underutilized"
+    )
+    workload["recommended_action"] = workload["capacity_status"].map({
+        "Overloaded": "Add provider / redistribute",
+        "Near Capacity": "Monitor closely",
+        "Optimal": "Maintain",
+        "Underutilized": "Reassign or expand territory",
+    })
+    return workload
+
+
 def summary_kpis(df: pd.DataFrame) -> dict:
     """Key performance indicators for dashboard."""
     return {

@@ -5,6 +5,23 @@ Interactive healthcare analytics dashboard for patient-to-provider matching in h
 
 **Built for healthcare analytics portfolio.**
 
+## Screenshots
+
+### Dashboard
+![Dashboard](assets/01_dashboard.png)
+
+### Matches
+![Matches](assets/02_matches.png)
+
+### Add Patient
+![Add Patient](assets/03_add_patient.png)
+
+### Analytics
+![Analytics](assets/04_analytics.png)
+
+### Trends
+![Trends](assets/05_trends.png)
+
 ## Features
 - **Patient-Provider Matching** — weighted multi-factor scoring (condition-service fit, specialty, rating, availability, insurance)
 - **Interactive Dashboard** — filter by condition, service, insurance, priority, match score, wait time
